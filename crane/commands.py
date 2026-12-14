@@ -95,6 +95,7 @@ NOUNS = [
     Noun('runs', 'Find and inspect runs you already have: list, search, show one, compare two'),
     Noun('repro', 'Rerun an old run and check it comes out the same'),
     Noun('data', 'Turn runs into a dataset file for analysis or training, and split it fairly'),
+    Noun('vision', 'Make labelled camera images in the 3-D sim and turn them into a dataset to train a detector'),
     Noun('monitor', 'See how far running work has got, here and on its runner'),
     Noun('env', 'Make, check and draw the courses the robot drives', aliases=('course',)),
     Noun('card', "Look at and export a robot's plant card (its measured physics numbers)"),
@@ -745,6 +746,113 @@ COMMANDS = [
             examples=('crane data splits /tmp/ds --by seed',
                       'crane data splits /tmp/ds --by timeline --held-out source=real --ratios train=0.8,calib=0.2',
                       'crane data splits /tmp/ds --by condition --domain boat --out /tmp/splits.json')),
+    Command(('vision', 'render'), 'Photograph generated courses in the 3-D sim, each picture labelled with where '
+            'every buoy, light and boat is.', 'crane.vision:render_main', flags=(JSON, DRY),
+            json='crane.vision.render/1',
+            about='one line per course seed: frames written, seconds, and the log when it failed; then next:.',
+            notes='Each seed is a new course layout; render many seeds (20 or more) so the detector learns buoys, '
+                  'not one layout. A seed that already has its frames is skipped, so a stopped render resumes.',
+            details='Runs the T2 player once per seed, headless under xvfb-run by default, with the course flags of '
+                    'config/domains/DOMAIN.yaml and --crane-dataset SEED_DIR (Assets/Scripts/Course/Runtime/'
+                    'CourseDataset.cs): random views at boat-camera height and 1.5 to 30 m from a course object, '
+                    'rarer labels picked more often, a random sun per frame, and a share of frames aimed at no object. '
+                    'Each seed dir gets images/NNNNN.png, frames.jsonl (camera pose and K, sun, and per object its '
+                    'label, visible box and full box in pixels from the top-left, visible share, cut-off share, '
+                    'distance), dataset.json (crane.vision.raw/1), course_truth.json and player.log. Boxes come from a '
+                    "ray grid against the objects' colliders, cut at the waterline. Labels are the sim's /detections "
+                    'labels (oracle: red_buoy, green_light_buoy, banner_2...); map them to your model with crane '
+                    'vision build --classes. A seed past --timeout is stopped and counts as failed. Exit 0 all '
+                    'rendered, 1 a seed failed, 2 usage or no player.',
+            params=(sel('seeds', default='0:20'),
+                    P('--frames', 'int', default=100, description='Pictures per course seed, e.g. 200 (default 100).'),
+                    P('--out', 'path', description='Where the rendered folders go, one per seed (default '
+                      '~/.cache/crane/vision/raw).'),
+                    P('--size', metavar='WxH', description="Picture size in pixels, e.g. 1920x1080 (default the "
+                      "robot camera's, at least 1280x720)."),
+                    P('--fov', 'float', description="Vertical field of view in degrees, e.g. 55 (default the robot "
+                      "camera's)."),
+                    P('--camera-height', metavar='LO,HI', description="Camera height above the water in metres, "
+                      "e.g. 0.5,1.2 (default the robot camera's height, -0.25 to +0.35 m)."),
+                    P('--range', metavar='LO,HI', description='Distance from the object looked at, in metres '
+                      '(default 1.5,30).'),
+                    P('--sun', default='auto', choices=('auto', 'on', 'off'), description='A random sun angle, '
+                      'strength and colour per picture (default auto: on).'),
+                    P('--empty', 'float', description='Share of pictures aimed at no object (default 0.08).'),
+                    P('--view-seed', 'int', description="Seed for the camera spots and sun, separate from the "
+                      "course's (default the course seed)."),
+                    P('--profile', default='interactive-high', description='The quality preset the player runs '
+                      '(default interactive-high; evaluation-high looks best and is slowest).'),
+                    P('--display', default='headless', choices=('headless', 'window'), description='headless runs '
+                      'under xvfb-run (default); window shows the player on your screen.'),
+                    P('--player', 'path', description='The simulator program (default the newest found, as crane '
+                      'sim up).'),
+                    P('--timeout', 'int', description='Seconds one seed may take before it is stopped (default '
+                      '180 + 4 per frame).'),
+                    P('--force', 'bool', description='Render seeds again even when they are complete.'),
+                    sel('domain', default='boat', description='Which world, e.g. boat (default boat).'),
+                    P('--dry-run', 'bool', description='Print the player command for each seed; run nothing.'),
+                    _json()),
+            examples=('crane vision render --seeds 0:20 --frames 150',
+                      'crane vision render --seeds 0:4 --frames 20 --display window',
+                      'crane vision render --seeds 100:140 --size 1280x720 --profile evaluation-high',
+                      'crane vision render --seeds 0:2 --dry-run')),
+    Command(('vision', 'build'), 'Turn rendered pictures into a YOLO training dataset, split so no course layout '
+            'is in both train and val.', 'crane.vision:build_main', flags=(JSON,), json='crane.vision.dataset/1',
+            about='where it went, train and val image counts, a table of boxes per class and split, then next: with '
+                  'the training command.',
+            notes='Give --classes with your model\'s class names so the numbers line up with the real detector. '
+                  'With one course seed, val shares buoys with train and the score will look too good.',
+            details='Finds every folder with a crane.vision.raw/1 dataset.json under each source. Writes OUT/images/'
+                    '{train,val}, OUT/labels/{train,val} (YOLO: class cx cy w h, 0..1), OUT/data.yaml (path, train, '
+                    'val, nc, names) and OUT/manifest.json (crane.vision.dataset/1). Images are hard links where the '
+                    'disk allows (--copy copies). The val seeds are round(val * seeds), at least one, picked by a '
+                    'salted hash. A box is kept when its shorter side is at least --min-pixels, at least '
+                    '--min-visible of the object shows and at most --max-truncated is off the picture. --classes '
+                    'FILE: a JSON or YAML list of names (others dropped), a map {sim_label: name or null}, or a YOLO '
+                    'data.yaml (its names). --augment N adds N camera-look copies of each train image (exposure, '
+                    'gamma, white balance, noise, focus or motion blur, JPEG 35-92; needs Pillow and numpy). OUT is '
+                    'replaced only when it is an earlier crane vision dataset. Exit 0 written, 2 usage.',
+            params=(P('sources', 'list', nargs='+', metavar='RAW', description='Rendered folders, or a folder '
+                      'holding them (crane vision render --out).'),
+                    P('--out', 'path', description='Where the dataset goes (default ~/.cache/crane/vision/yolo).'),
+                    P('--classes', 'path', description="The class names to train, as a list, a label map or your "
+                      "model's data.yaml (default every label seen, sorted)."),
+                    P('--val', 'float', default=0.2, description='Share of course seeds kept for validation '
+                      '(default 0.2).'),
+                    P('--salt', default='crane', description='Change this for a different choice of val seeds.'),
+                    P('--min-visible', 'float', default=0.3, description='Drop boxes of objects less visible than '
+                      'this share (default 0.3).'),
+                    P('--min-pixels', 'int', default=6, description='Drop boxes with a side shorter than this many '
+                      'pixels (default 6).'),
+                    P('--max-truncated', 'float', default=1.0, description='Drop boxes with more than this share '
+                      'off the picture (default 1: keep all).'),
+                    P('--box', default='visible', choices=('visible', 'full'), description='visible: only the part '
+                      'that shows (default, as people label); full: the whole object, behind things too.'),
+                    P('--augment', 'int', default=0, description='Extra camera-look copies of each train picture '
+                      '(default 0; 2 is a good start).'),
+                    P('--copy', 'bool', description='Copy the pictures instead of hard-linking them.'),
+                    _json()),
+            examples=('crane vision build ~/.cache/crane/vision/raw --out ~/datasets/roboboat-sim',
+                      'crane vision build ~/.cache/crane/vision/raw --classes ~/model/data.yaml --augment 2',
+                      'crane vision build raw-a raw-b --out /tmp/yolo --val 0.25 --min-visible 0.5')),
+    Command(('vision', 'check'), 'Count the boxes per class in rendered pictures or a built dataset, check every '
+            'label, and draw some pictures with their boxes.', 'crane.vision:check_main', flags=(JSON,),
+            json='crane.vision.check/1',
+            about='a table of boxes per class (per split for a dataset), images and images with no box, the '
+                  'previews folder, then one line per problem.',
+            notes='Look at the previews before training: a box that misses its buoy means the labels are wrong. '
+                  'A class with no box, or no val images, is reported as a problem.',
+            details='SRC is a built dataset (data.yaml and manifest.json) or rendered folders. Checks: every image '
+                    'has a label file, five fields a line, class ids in names, boxes inside the picture, val is not '
+                    'empty, every class has a box. --previews N draws N pictures with their boxes into '
+                    'SRC/previews (or --previews-out; needs Pillow). Exit 0 clean, 1 problems found, 2 usage.',
+            params=(P('source', 'path', metavar='SRC', description='A dataset from crane vision build, or rendered '
+                      'folders.'),
+                    P('--previews', 'int', default=0, description='How many pictures to draw with boxes (default 0).'),
+                    P('--previews-out', 'path', description='Where the previews go (default SRC/previews).'),
+                    _json()),
+            examples=('crane vision check ~/.cache/crane/vision/raw --previews 12',
+                      'crane vision check ~/.cache/crane/vision/yolo')),
     Command(('monitor',), 'See how far running studies have got, on this computer and their runner, in one table.',
             'crane.monitor:main', flags=(JSON,), json='crane.monitor/1',
             about='one row per stage, setting and seed group: done/total, speed, time left, failures, jobs and '

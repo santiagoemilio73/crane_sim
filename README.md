@@ -33,4 +33,5 @@ every command. Without an install, `bin/crane` runs this checkout.
 
 Docs: [CLI](Docs/CLI.md) · [install](Docs/Install.md) · [engine](Docs/Engine.md) ·
 [physics and modes](Docs/SimulationPhysicsAndRuntimeModes.md) · [performance](Docs/PerformanceEngineering.md) ·
+[vision datasets](Docs/Vision.md) ·
 [code map](crane/README.md)

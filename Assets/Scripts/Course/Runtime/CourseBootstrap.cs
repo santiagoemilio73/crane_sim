@@ -19,7 +19,8 @@ namespace Sim.Course {
     /// <c>--crane-course-mode iid|corner=lo|hi|mixed</c> (default: the config's),
     /// repeated <c>--crane-course-set task.param=value</c>, <c>--crane-course-replay truth.json</c>,
     /// <c>--crane-course-truth PATH</c> (alias <c>--crane-roboboat-course-truth</c>),
-    /// <c>--crane-detection-labels oracle|camera</c>, <c>--crane-ros-course-truth</c>.
+    /// <c>--crane-detection-labels oracle|camera</c>, <c>--crane-ros-course-truth</c>, <c>--crane-dataset DIR</c>
+    /// (labelled training images, <see cref="CourseDataset"/>).
     /// Logs <c>CRANE_COURSE_READY name= seed= sha256=</c> (and the legacy READY line the rig waits for).
     /// </summary>
     public static class CourseBootstrap {
@@ -105,6 +106,7 @@ namespace Sim.Course {
             Debug.Log($"CRANE_ROBOBOAT_COURSE_READY name={name} elements={truth.Arr("elements").Count} " +
                       $"bays={truth.Arr("bays").Count} start=({start.x:R},{start.y:R},{startYaw:R}) truth={truthPath ?? "none"}");
             CourseShots.Install(args, truth, built.Root);
+            CourseDataset.Install(args, truth, built);
             return true;
         }
 

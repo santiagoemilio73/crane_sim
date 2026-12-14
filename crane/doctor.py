@@ -219,7 +219,9 @@ def graphics_devices():
     controllers (kind unknown), else []."""
     found = []
     try:
-        out = subprocess.run(['vulkaninfo', '--summary'], capture_output=True, text=True, timeout=15).stdout
+        # Mesa and NVIDIA cache shaders under ~/.cache when a Vulkan instance starts: a check leaves nothing behind
+        env = {**os.environ, 'MESA_SHADER_CACHE_DISABLE': 'true', '__GL_SHADER_DISK_CACHE': '0'}
+        out = subprocess.run(['vulkaninfo', '--summary'], capture_output=True, text=True, timeout=15, env=env).stdout
         kind = None
         for line in out.splitlines():
             if 'deviceType' in line:

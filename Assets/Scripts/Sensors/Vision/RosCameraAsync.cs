@@ -33,6 +33,9 @@ namespace Sim.Sensors.Vision {
         [SerializeField] private string frameId = "front_camera_link";
         [SerializeField] private float Hz = 15.0f;
         public ROSPublisher publisher { get; set; }
+        /// <summary>The camera this sensor renders (its pose, FOV and render texture size are the robot camera's).</summary>
+        public Camera SensorCamera => sensorCamera;
+        public string TopicName => topicName;
 
         private static byte[] s_ScratchSpace;
         private byte[] rgbData;

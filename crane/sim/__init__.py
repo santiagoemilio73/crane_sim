@@ -277,6 +277,7 @@ def main(argv=None):
                 return _show(r, o.json)
         tier = _up_tier(o, extra) if verb == 'up' else None
         if verb == 'up' and not o.list and not o.dry_run:
+            _check_current(o)                    # a bad flag is refused before a running sim is looked at
             placed = _place(o, tier, r)
             if placed is not None:
                 return placed
@@ -418,6 +419,19 @@ def _small_verb(verb, o):
     if config.instance():
         print(f'export CRANE_SIM_INSTANCE={config.instance()}')
     return 0
+
+
+def _check_current(o):
+    """--current must parse before up looks for a running sim: otherwise a sim already up answers 'already up' to a
+    typo, and the typo is only found after a down."""
+    from crane import player
+    value = getattr(o, 'current', None)
+    if value is None:
+        return
+    try:
+        player.parse_current(value)
+    except player.ConfigError as error:
+        raise SimError(str(error), 2) from None
 
 
 def _place(o, tier, r):

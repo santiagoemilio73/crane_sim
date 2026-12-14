@@ -97,10 +97,12 @@ def test_update_installs_release_players_keeping_current_and_prev_and_refuses_ba
 
 
 FAKE_UV = r'''#!/bin/sh
-# uv for the deploy test: `venv ... DIR` links DIR/bin/python to the test's python; `pip install --python PY -e SPEC`
-# writes DIR/bin/crane running the checkout's bin/crane. No network.
+# uv for the deploy test: `venv ... DIR` makes DIR/bin/python run the test's python (a wrapper, not a link: a link to
+# a venv's python loses that venv's packages); `pip install --python PY -e SPEC` writes DIR/bin/crane running the
+# checkout's bin/crane. No network.
 case $1 in
-  venv) for a; do d=$a; done; mkdir -p "$d/bin"; ln -sfn "$FAKE_PY" "$d/bin/python" ;;
+  venv) for a; do d=$a; done; mkdir -p "$d/bin"; rm -f "$d/bin/python"
+        printf '#!/bin/sh\nexec "%s" "$@"\n' "$FAKE_PY" >"$d/bin/python"; chmod +x "$d/bin/python" ;;
   pip) while [ "$1" != --python ]; do shift; done; v=$(dirname "$(dirname "$2")")
        printf '#!/bin/sh\nexec %s/bin/crane "$@"\n' "$(dirname "$v")" >"$v/bin/crane"; chmod +x "$v/bin/crane" ;;
 esac

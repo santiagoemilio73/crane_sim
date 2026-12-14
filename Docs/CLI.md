@@ -821,6 +821,107 @@ Everything from one seed (or condition, or timeline) lands in the same part, so 
 
 Details: Units go to named splits by a salted hash. A row is held-out when its role / block_role / tag column says held-out, held_out is true, its block or seed is a held-out block of --domain's seeds, or it matches --held-out; a unit with any held-out row is held-out and never goes to train or calib. Writing over an earlier split file refuses to move a unit into train or calib from elsewhere. --json: the split file itself plus out and written. Exit 0 written, 2 usage.
 
+## vision
+
+Make labelled camera images in the 3-D sim and turn them into a dataset to train a detector.
+
+### crane vision render
+
+```sh
+crane vision render --seeds 0:20 --frames 150
+crane vision render --seeds 0:4 --frames 20 --display window
+crane vision render --seeds 100:140 --size 1280x720 --profile evaluation-high
+crane vision render --seeds 0:2 --dry-run
+```
+
+Photograph generated courses in the 3-D sim, each picture labelled with where every buoy, light and boat is.
+
+What you'll see: one line per course seed: frames written, seconds, and the log when it failed; then next:.
+
+Each seed is a new course layout; render many seeds (20 or more) so the detector learns buoys, not one layout. A seed that already has its frames is skipped, so a stopped render resumes.
+
+| Param | Type | Description |
+|---|---|---|
+| `--seeds` | str | Which seeds, e.g. 0:10 (0 to 9), 5, 1,4,9, @FILE (a list in a file) or block:NAME (a named group). (default `0:20`) |
+| `--frames` | int | Pictures per course seed, e.g. 200 (default 100). (default `100`) |
+| `--out` | path | Where the rendered folders go, one per seed (default ~/.cache/crane/vision/raw). |
+| `--size` | str | Picture size in pixels, e.g. 1920x1080 (default the robot camera's, at least 1280x720). |
+| `--fov` | float | Vertical field of view in degrees, e.g. 55 (default the robot camera's). |
+| `--camera-height` | str | Camera height above the water in metres, e.g. 0.5,1.2 (default the robot camera's height, -0.25 to +0.35 m). |
+| `--range` | str | Distance from the object looked at, in metres (default 1.5,30). |
+| `--sun` | str | A random sun angle, strength and colour per picture (default auto: on). One of `auto`, `on`, `off`. (default `auto`) |
+| `--empty` | float | Share of pictures aimed at no object (default 0.08). |
+| `--view-seed` | int | Seed for the camera spots and sun, separate from the course's (default the course seed). |
+| `--profile` | str | The quality preset the player runs (default interactive-high; evaluation-high looks best and is slowest). (default `interactive-high`) |
+| `--display` | str | headless runs under xvfb-run (default); window shows the player on your screen. One of `headless`, `window`. (default `headless`) |
+| `--player` | path | The simulator program (default the newest found, as crane sim up). |
+| `--timeout` | int | Seconds one seed may take before it is stopped (default 180 + 4 per frame). |
+| `--force` | bool | Render seeds again even when they are complete. |
+| `--domain` | str | Which world, e.g. boat (default boat). (default `boat`) |
+| `--dry-run` | bool | Print the player command for each seed; run nothing. |
+| `--json` | bool | Print the result as one JSON document instead of text, for scripts (default off). |
+
+--json: `crane.vision.render/1`
+
+Details: Runs the T2 player once per seed, headless under xvfb-run by default, with the course flags of config/domains/DOMAIN.yaml and --crane-dataset SEED_DIR (Assets/Scripts/Course/Runtime/CourseDataset.cs): random views at boat-camera height and 1.5 to 30 m from a course object, rarer labels picked more often, a random sun per frame, and a share of frames aimed at no object. Each seed dir gets images/NNNNN.png, frames.jsonl (camera pose and K, sun, and per object its label, visible box and full box in pixels from the top-left, visible share, cut-off share, distance), dataset.json (crane.vision.raw/1), course_truth.json and player.log. Boxes come from a ray grid against the objects' colliders, cut at the waterline. Labels are the sim's /detections labels (oracle: red_buoy, green_light_buoy, banner_2...); map them to your model with crane vision build --classes. A seed past --timeout is stopped and counts as failed. Exit 0 all rendered, 1 a seed failed, 2 usage or no player.
+
+### crane vision build
+
+```sh
+crane vision build ~/.cache/crane/vision/raw --out ~/datasets/roboboat-sim
+crane vision build ~/.cache/crane/vision/raw --classes ~/model/data.yaml --augment 2
+crane vision build raw-a raw-b --out /tmp/yolo --val 0.25 --min-visible 0.5
+```
+
+Turn rendered pictures into a YOLO training dataset, split so no course layout is in both train and val.
+
+What you'll see: where it went, train and val image counts, a table of boxes per class and split, then next: with the training command.
+
+Give --classes with your model's class names so the numbers line up with the real detector. With one course seed, val shares buoys with train and the score will look too good.
+
+| Param | Type | Description |
+|---|---|---|
+| `sources` | list | Rendered folders, or a folder holding them (crane vision render --out). |
+| `--out` | path | Where the dataset goes (default ~/.cache/crane/vision/yolo). |
+| `--classes` | path | The class names to train, as a list, a label map or your model's data.yaml (default every label seen, sorted). |
+| `--val` | float | Share of course seeds kept for validation (default 0.2). (default `0.2`) |
+| `--salt` | str | Change this for a different choice of val seeds. (default `crane`) |
+| `--min-visible` | float | Drop boxes of objects less visible than this share (default 0.3). (default `0.3`) |
+| `--min-pixels` | int | Drop boxes with a side shorter than this many pixels (default 6). (default `6`) |
+| `--max-truncated` | float | Drop boxes with more than this share off the picture (default 1: keep all). (default `1.0`) |
+| `--box` | str | visible: only the part that shows (default, as people label); full: the whole object, behind things too. One of `visible`, `full`. (default `visible`) |
+| `--augment` | int | Extra camera-look copies of each train picture (default 0; 2 is a good start). |
+| `--copy` | bool | Copy the pictures instead of hard-linking them. |
+| `--json` | bool | Print the result as one JSON document instead of text, for scripts (default off). |
+
+--json: `crane.vision.dataset/1`
+
+Details: Finds every folder with a crane.vision.raw/1 dataset.json under each source. Writes OUT/images/{train,val}, OUT/labels/{train,val} (YOLO: class cx cy w h, 0..1), OUT/data.yaml (path, train, val, nc, names) and OUT/manifest.json (crane.vision.dataset/1). Images are hard links where the disk allows (--copy copies). The val seeds are round(val * seeds), at least one, picked by a salted hash. A box is kept when its shorter side is at least --min-pixels, at least --min-visible of the object shows and at most --max-truncated is off the picture. --classes FILE: a JSON or YAML list of names (others dropped), a map {sim_label: name or null}, or a YOLO data.yaml (its names). --augment N adds N camera-look copies of each train image (exposure, gamma, white balance, noise, focus or motion blur, JPEG 35-92; needs Pillow and numpy). OUT is replaced only when it is an earlier crane vision dataset. Exit 0 written, 2 usage.
+
+### crane vision check
+
+```sh
+crane vision check ~/.cache/crane/vision/raw --previews 12
+crane vision check ~/.cache/crane/vision/yolo
+```
+
+Count the boxes per class in rendered pictures or a built dataset, check every label, and draw some pictures with their boxes.
+
+What you'll see: a table of boxes per class (per split for a dataset), images and images with no box, the previews folder, then one line per problem.
+
+Look at the previews before training: a box that misses its buoy means the labels are wrong. A class with no box, or no val images, is reported as a problem.
+
+| Param | Type | Description |
+|---|---|---|
+| `source` | path | A dataset from crane vision build, or rendered folders. |
+| `--previews` | int | How many pictures to draw with boxes (default 0). |
+| `--previews-out` | path | Where the previews go (default SRC/previews). |
+| `--json` | bool | Print the result as one JSON document instead of text, for scripts (default off). |
+
+--json: `crane.vision.check/1`
+
+Details: SRC is a built dataset (data.yaml and manifest.json) or rendered folders. Checks: every image has a label file, five fields a line, class ids in names, boxes inside the picture, val is not empty, every class has a box. --previews N draws N pictures with their boxes into SRC/previews (or --previews-out; needs Pillow). Exit 0 clean, 1 problems found, 2 usage.
+
 ## monitor
 
 See how far running work has got, here and on its runner.
