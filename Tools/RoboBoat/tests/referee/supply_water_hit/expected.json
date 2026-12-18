@@ -1,0 +1,22 @@
+{
+ "tasks": {
+  "supply_drop": {
+   "fitted": true,
+   "water": {
+    "supply_drop.water1": {
+     "approx": 3.4,
+     "tol": 0.01
+    }
+   },
+   "ball": {
+    "supply_drop.ball1": 0
+   },
+   "delivered": [
+    "supply_drop.water1"
+   ],
+   "wrong": [],
+   "correct": true
+  }
+ },
+ "contacts": []
+}

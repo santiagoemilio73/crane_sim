@@ -370,8 +370,10 @@ class Referee(unittest.TestCase):
         case = HERE / 'referee' / 'entry_out_and_back'
         track = [(r['t'], r['x'], r['y'], r['yaw']) for r in course_truth.read_jsonl(case / 'track.jsonl')]
         got = {task: referee.judge(task, BASE, track)['verdict']
-               for task in ('nav_channel', 'docking', 'speed_challenge', 'entry_gates')}
-        self.assertEqual(got, {'nav_channel': 'N/A', 'docking': 'N/A', 'speed_challenge': 'FAIL', 'entry_gates': 'PASS'})
+               for task in ('nav_channel', 'docking', 'speed_challenge', 'entry_gates', 'supply_drop')}
+        # supply_drop: no states.jsonl, so no payload was fitted and nothing is judged
+        self.assertEqual(got, {'nav_channel': 'N/A', 'docking': 'N/A', 'speed_challenge': 'FAIL', 'entry_gates': 'PASS',
+                               'supply_drop': 'N/A'})
         for case in sorted(p for p in (HERE / 'referee').iterdir() if p.is_dir()):
             want = json.loads((case / 'expected.json').read_text())
             verdicts = referee.judge_session(case)

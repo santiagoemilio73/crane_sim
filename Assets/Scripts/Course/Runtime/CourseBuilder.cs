@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Sim.Controllers;
+using Sim.Controllers.Payload;
 using Sim.Sensors.Vision;
 using Sim.Utils.Viewer;
 using Sim.Physics.Misc;
@@ -45,6 +46,11 @@ namespace Sim.Course {
                     taskAreas[task] = bounds;
                 }
                 if (placeholder) built.Placeholders++;
+                // a fitted payload (--crane-payload): each supply-drop hull logs what reaches it for the referee
+                string role = e.Str("role");
+                if (PayloadFlags.Enabled && task == "supply_drop" && (role == "hull" || role == "slip_hull"))
+                    PayloadReceiver.Attach(go, e.Str("id"), (float)e.Num("radius", 0.55),
+                        water.Level + (float)e.Num("z", 0) + (float)e.Num("height", 0.3));
                 IStatefulCourseObject stateful = null;
                 string stateId = e.Str("state");
                 if (stateId != null && stateKinds.TryGetValue(stateId, out string kind)) {

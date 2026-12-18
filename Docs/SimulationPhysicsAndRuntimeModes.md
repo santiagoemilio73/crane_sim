@@ -364,6 +364,13 @@ destroyed. The paired endpoint must remove that socket's ROS nodes on disconnect
 companion is `astro_dock` commit `3620237` (endpoint commit `3c3d405`). This prevents stale
 callbacks and duplicate rosout node names when the replacement scene registers the same topics.
 
+### Boat payload (RoboBoat Task 4)
+
+`--crane-payload` fits a ball dropper and a water gun to the boat, commanded on the boat's own pin topics
+(`/pins/ball_dropper`, `/pins/water_gun`, `std_msgs/Float64` switches, as astro_dock's tether), and gives
+every supply-drop hull a receiver that logs what reaches it to `states.jsonl` for the referee. Without the
+flag nothing changes. Flags, behaviour and scoring: [Payload](Payload.md).
+
 ## Runtime profiles
 
 Profiles are presets over subsystem gates and presentation ownership. They do not select a

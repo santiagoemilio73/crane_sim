@@ -65,7 +65,8 @@ def _gate_checks(info):
 
 
 def _checks(kind, info):
-    """(checks, details) for one task type from its explain facts; None when not judged from the track."""
+    """(checks, details) for one task type from its explain facts; None when not judged from the track,
+    or a string saying why this run cannot be judged on it (N/A)."""
     if kind == 'entry_gates':
         return _gate_checks(info)
     if kind == 'debris_clearance':
@@ -91,6 +92,13 @@ def _checks(kind, info):
     if kind == 'harbor_alert':
         return {'reached the called zone': bool(info.get('correct'))}, \
             {'target_zone': info.get('target_zone'), 'reached': info.get('reached')}
+    if kind == 'supply_drop':
+        # the sim's hull receivers log each payload to states.jsonl (a 0 per hull once fitted)
+        if not info.get('fitted'):
+            return 'no payload was fitted (no hull receiver lines in states.jsonl)'
+        delivered, wrong = info.get('delivered', []), info.get('wrong', [])
+        return {'delivered to a hull': bool(delivered), 'nothing to the wrong hull': not wrong}, \
+            {'delivered': delivered, 'wrong': wrong, 'water_s': info.get('water'), 'balls': info.get('ball')}
     return None
 
 
@@ -103,8 +111,8 @@ def judge(task, truth, track, events=(), session=None, facts=None):
     if facts is None:
         facts = course_truth.explain(session or os.devnull, truth, [p[:3] for p in track], list(events))
     judged = _checks(spec['type'], facts['tasks'].get(spec['id'], {}))
-    if judged is None:
-        return {'task': task, 'verdict': 'N/A', 'reason': f"{spec['type']} is not judged from the track"}
+    if judged is None or isinstance(judged, str):
+        return {'task': task, 'verdict': 'N/A', 'reason': judged or f"{spec['type']} is not judged from the track"}
     checks, details = judged
     touched = contacts(track, course_truth.objects(truth, task=spec['id']), hull_of(truth))
     checks['no contact'] = not touched

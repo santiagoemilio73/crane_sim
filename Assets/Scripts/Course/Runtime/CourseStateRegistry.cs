@@ -33,6 +33,12 @@ namespace Sim.Course {
             foreach (var (obj, program) in items) obj.Apply(Programs.ValueAt(program, t));
         }
 
+        /// <summary>A line no program drives (the supply-drop hulls' payload totals, PayloadReceiver) to
+        /// states.jsonl at the current sim time; it is not a course state, so StateChanged is not raised.</summary>
+        public void Log(string id, string value) {
+            if (statesPath != null) CourseTruthWriter.AppendState(statesPath, Now, id, value);
+        }
+
         public JObj Snapshot() {
             var states = new JObj();
             foreach (var (obj, _) in items) states[obj.Id] = obj.State;

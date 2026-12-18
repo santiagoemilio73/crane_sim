@@ -1,0 +1,6 @@
+{"t_sim": 0.0, "id": "supply_drop.ball1.ball", "value": "0"}
+{"t_sim": 0.0, "id": "supply_drop.ball1.water", "value": "0"}
+{"t_sim": 0.0, "id": "supply_drop.water1.ball", "value": "0"}
+{"t_sim": 0.0, "id": "supply_drop.water1.water", "value": "0"}
+{"t_sim": 4.0, "id": "supply_drop.water1.ball", "value": "1"}
+{"t_sim": 6.0, "id": "supply_drop.ball1.ball", "value": "1"}

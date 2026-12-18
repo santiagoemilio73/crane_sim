@@ -7,7 +7,9 @@
     state_at(t, state_id, t_sim)  a state's value at sim time (states.jsonl if given, else its program)
     to_geodetic(t, x, y)          (lat, lon) from geodetic_origin, or None
     explain(session)              per-task timeline: gates crossed, clearances, state at decision,
-                                  circle sweeps, slip entered vs target, horn zone; JSON for agents
+                                  circle sweeps, slip entered vs target, horn zone, supply-drop
+                                  deliveries; JSON for agents
+    deliveries(t, task, states)   balls and water seconds each supply-drop hull received
     identity(t)                   generator.identity: seed, options, generator version, truth_sha256,
                                   pair_key (cli/README.md)
     check_identity(t)             problems with it: pair key and (course-frame truth) content hash
@@ -31,6 +33,8 @@ import validate  # noqa: E402
 
 DWELL_S = 2.0        # D: time inside a slip that counts as docked (handbook sets none)
 CIRCLE_RADIUS = 8.0  # sweeps count only within this distance of the centre (as the referee)
+WATER_HIT_S = 3.0    # D: seconds of water on a hull's target that count as a delivery (astro_dock
+                     # mhseals_nav/tasks/actuators.py: a HIT is >= 3 s on the target)
 
 
 # ---- loading and queries ---------------------------------------------------------------------
@@ -118,6 +122,23 @@ def to_geodetic(t, x, y):
 def read_jsonl(path):
     p = Path(path)
     return [json.loads(line) for line in p.read_text().splitlines() if line.strip()] if p.exists() else []
+
+
+def deliveries(t, task_id, states_jsonl=None):
+    """What reached each supply-drop hull, from the payload lines the sim's receivers log to
+    states.jsonl: ``<hull id>.ball`` (balls inside, a count) and ``<hull id>.water`` (seconds of
+    water on its target), each line the running total, so the last one rules. A run with the payload
+    fitted logs a 0 for every hull at the start. Returns {hull id: {'ball': n, 'water': s}} for every
+    hull of the task, or None when the log has no payload line at all (no payload was fitted)."""
+    hulls = {e['id'] for e in t['elements'] if e['task'] == task_id and e['role'] in ('hull', 'slip_hull')}
+    got = {h: {'ball': 0, 'water': 0.0} for h in sorted(hulls)}
+    fitted = False
+    for r in read_jsonl(states_jsonl) if states_jsonl else []:
+        hull, _, payload = r['id'].rpartition('.')
+        if hull in got and payload in ('ball', 'water'):
+            fitted = True
+            got[hull][payload] = int(float(r['value'])) if payload == 'ball' else round(float(r['value']), 2)
+    return got if fitted else None
 
 
 def crossings(track, a, b, normal_yaw):
@@ -217,6 +238,23 @@ def explain(session, truth=None, track=None, events=None):
             info.update(trigger_s=trigger, pattern=horn['pattern'], target_zone=horn['target_zone'],
                         reached=reached and reached[0], reached_t=reached and reached[1],
                         correct=bool(reached) and reached[0] == horn['target_zone'])
+        if kind == 'supply_drop':
+            got = deliveries(t, x['id'], states)
+            info['fitted'] = got is not None
+            if got is None:  # no payload on this run: nothing to judge
+                out['tasks'][x['id']] = info
+                continue
+            water, ball = set(sem.get('water', [])), set(sem.get('ball', []))
+
+            def hit(h, payload):
+                return got[h]['water'] >= WATER_HIT_S if payload == 'water' else got[h]['ball'] >= 1
+            # the right payload in the right hull, and the same amount of the other in the wrong one
+            delivered = sorted(h for h in got if (h in water and hit(h, 'water')) or (h in ball and hit(h, 'ball')))
+            wrong = sorted(h for h in got if (h in water and hit(h, 'ball')) or (h in ball and hit(h, 'water')))
+            info.update(water={h: got[h]['water'] for h in sorted(water) if h in got},
+                        ball={h: got[h]['ball'] for h in sorted(ball) if h in got},
+                        delivered=delivered, wrong=wrong, water_hit_s=WATER_HIT_S,
+                        correct=bool(delivered) and not wrong)
         out['tasks'][x['id']] = info
     return out
 

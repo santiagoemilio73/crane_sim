@@ -112,9 +112,10 @@ def headings(track):
     return out
 
 
-def write(name, truth, track, expected, events=()):
+def write(name, truth, track, expected, events=(), states=()):
     """``expected`` is what the case is built to produce, stated independently of explain: dict
-    leaves must equal explain's, lists match item by item, and {'approx', 'tol'} bounds a number."""
+    leaves must equal explain's, lists match item by item, and {'approx', 'tol'} bounds a number.
+    ``states`` are states.jsonl lines {t_sim, id, value} (the sim's state and payload log)."""
     d = HERE / 'referee' / name
     d.mkdir(parents=True, exist_ok=True)
     target = d / 'course_truth.json'
@@ -127,6 +128,10 @@ def write(name, truth, track, expected, events=()):
     (d / 'track.jsonl').write_text(''.join(json.dumps({'t': t, 'x': round(x, 3), 'y': round(y, 3), 'yaw': yaw})
                                            + '\n' for (t, x, y), yaw in zip(track, headings(track))))
     (d / 'events.jsonl').write_text(''.join(json.dumps(e) + '\n' for e in events))
+    if states:
+        (d / 'states.jsonl').write_text(''.join(json.dumps(s) + '\n' for s in states))
+    elif (d / 'states.jsonl').exists():
+        (d / 'states.jsonl').unlink()
     (d / 'expected.json').write_text(json.dumps(expected, indent=1) + '\n')
 
 
@@ -228,6 +233,33 @@ def main():
         write(name, t, idle + path(route, t0=trig),
               {'tasks': {'harbor_alert': {'target_zone': 'zone2', 'reached': zone, 'correct': ok}}, 'contacts': []},
               events=[{'event': 'horn_heard', 'time': trig + 1.0, 'pattern': horn['pattern']}])
+
+    # supply drop: judged from the hull receivers' payload lines in states.jsonl (running totals,
+    # the last one rules), which start with a 0 per hull once a payload is fitted (a run with no
+    # payload lines is N/A); the boat idles at the entry exit, clear of every object, so the cases
+    # differ only in what reached the hulls
+    drop = task(t, 'supply_drop')['semantics']
+    water, ball = drop['water'][0], drop['ball'][0]
+    idle = [(round(k * STEP, 3), *start) for k in range(int(10 / STEP))]
+    fitted = [{'t_sim': 0.0, 'id': f'{h}.{p}', 'value': '0'} for h in (ball, water) for p in ('ball', 'water')]
+    for name, states, delivered, wrong in (
+            ('supply_ball_in', [{'t_sim': 4.0, 'id': f'{ball}.ball', 'value': '1'}], [ball], []),
+            # water counts once it has been on the target >= 3 s in all (course_truth.WATER_HIT_S)
+            ('supply_water_hit', [{'t_sim': 2.0, 'id': f'{water}.water', 'value': '1.5'},
+                                  {'t_sim': 5.0, 'id': f'{water}.water', 'value': '3.4'}], [water], []),
+            ('supply_water_short', [{'t_sim': 5.0, 'id': f'{water}.water', 'value': '2.0'}], [], []),
+            # a ball into the water hull: the wrong payload, so the task fails even with a delivery
+            ('supply_wrong_hull', [{'t_sim': 4.0, 'id': f'{water}.ball', 'value': '1'},
+                                   {'t_sim': 6.0, 'id': f'{ball}.ball', 'value': '1'}], [ball], [water]),
+            ('supply_nothing', [], [], [])):
+        got_water = max((float(s['value']) for s in states if s['id'] == f'{water}.water'), default=0.0)
+        got_ball = max((int(s['value']) for s in states if s['id'] == f'{ball}.ball'), default=0)
+        write(name, t, idle,
+              {'tasks': {'supply_drop': {'fitted': True, 'water': {water: approx(got_water, 0.01)},
+                                         'ball': {ball: got_ball}, 'delivered': delivered, 'wrong': wrong,
+                                         'correct': bool(delivered) and not wrong}},
+               'contacts': []},
+              states=fitted + states)
     print(f"referee fixtures in {HERE / 'referee'}")
 
 
